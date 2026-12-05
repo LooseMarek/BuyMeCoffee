@@ -228,6 +228,15 @@ struct ContentView: View {
 | `emptyStateLabels`| `EmptyStateLabels`     | `.init()`                | Empty state label customisation |
 | `errorStateLabels`| `ErrorStateLabels`     | `.init()`                | Error state label customisation |
 | `thankYouLabels`  | `ThankYouLabels`       | `.init()`                | Thank-you screen label customisation |
+| `detents`         | `Set<PresentationDetent>` | `[.medium]`           | Sheet detents (iOS) |
+| `title`           | `String?`              | `nil`                    | Overrides the header title (nil keeps the default / `headerLabels`) |
+| `subtitle`        | `String?`              | `nil`                    | Overrides the header subtitle |
+| `systemImageName` | `String?`              | `nil`                    | Overrides the header icon with an SF Symbol |
+| `footerActions`   | `[BuyMeCoffeeFooterAction]` | `[]`                | Up to two low-emphasis text actions below the tier rows |
+| `productProvider` | `ProductProvider`      | `StoreKitProductProvider.live()` | Inject your own provider (tests, previews) |
+| `onEvent`         | `(@MainActor (BuyMeCoffeeEvent) -> Void)?` | `nil` | Funnel events for analytics |
+
+`BuyMeCoffeeInlineView` also accepts `title`, `subtitle`, `systemImageName`, `onEvent`, and a `productProvider:` initializer that defaults to the live StoreKit provider.
 
 ### Theming
 
@@ -289,6 +298,72 @@ Customise the text and icons for specific screens while leaving others as defaul
 ```
 
 Each label struct provides default values for all properties. You only need to override the specific values you want to change.
+
+### Analytics Events
+
+Pass `onEvent` to `.buyMeCoffee(...)`, `BuyMeCoffeeView` or `BuyMeCoffeeInlineView` to track the whole tip funnel. Events are `Sendable`, delivered on the main actor, and fire exactly once per occurrence. The package never logs or sends anything itself.
+
+```swift
+.buyMeCoffee(
+    isPresented: $showTipJar,
+    productIDs: ["com.yourapp.tip.small", "com.yourapp.tip.large"],
+    onEvent: { event in
+        switch event {
+        case .viewed:
+            Analytics.log("tip_jar_viewed")
+        case .stateChanged(let state, let productCount):
+            Analytics.log("tip_jar_state", ["state": state.rawValue, "count": productCount])
+        case .tierSelected(let productID):
+            Analytics.log("tip_tier_selected", ["product": productID])
+        case .purchaseSucceeded(let productID, let transactionID, let price, let currency):
+            Analytics.log("tip_purchased", ["product": productID, "tx": transactionID,
+                                            "price": "\(price)", "currency": currency])
+        case .purchaseCancelled(let productID):
+            Analytics.log("tip_cancelled", ["product": productID])
+        case .purchasePending(let productID):
+            Analytics.log("tip_pending", ["product": productID])
+        case .purchaseFailed(let productID):
+            Analytics.log("tip_failed", ["product": productID])
+        case .dismissed(let stateAtDismiss, let hadSelection, let purchased):
+            Analytics.log("tip_jar_dismissed", ["state": stateAtDismiss,
+                                                "had_selection": hadSelection, "purchased": purchased])
+        }
+    }
+)
+```
+
+| Event | When |
+|-------|------|
+| `viewed` | The jar became visible |
+| `stateChanged(state:productCount:)` | After products were fetched (`.loaded`, `.empty`, `.error`) |
+| `tierSelected(productID:)` | The user tapped a tier, before Apple's payment sheet |
+| `purchaseSucceeded(productID:transactionID:price:currencyCode:)` | Verified and finished. `transactionID` is from the StoreKit `Transaction`, `price`/`currencyCode` from the `Product` |
+| `purchaseCancelled(productID:)` | The payment sheet was dismissed; the jar returns to the loaded list without an error |
+| `purchasePending(productID:)` / `purchaseFailed(productID:)` | Ask to Buy pending / failure |
+| `dismissed(stateAtDismiss:hadSelection:purchased:)` | Drawer only. `stateAtDismiss` is `"loading"`, `"loaded"`, `"empty"`, `"error"` or `"thankYou"` |
+
+Purchases are verified and finished, and `Transaction.updates` is observed while the jar is visible, so an approved Ask to Buy is reported (and shows the thank-you) instead of being dropped. Custom `ProductProvider`s keep working unchanged; to report transaction details, implement the optional `purchaseWithReceipt(_:)` and `transactionUpdates(productIDs:)` requirements.
+
+### Success-Prompt Configuration
+
+Different copy for a "tip again" prompt, a taller sheet, and low-emphasis opt-outs:
+
+```swift
+.buyMeCoffee(
+    isPresented: $showTipJar,
+    productIDs: ["com.yourapp.tip.small", "com.yourapp.tip.large"],
+    detents: [.medium, .large],
+    title: "Thanks for the support!",
+    subtitle: "Another tip is always welcome",
+    systemImageName: "heart.fill",
+    footerActions: [
+        BuyMeCoffeeFooterAction(title: "Maybe later") { tipPrompt.snooze() },
+        BuyMeCoffeeFooterAction(title: "Don't ask again") { tipPrompt.disable() },
+    ]
+)
+```
+
+Footer actions appear below the tier rows; tapping one runs its closure and dismisses the drawer. At most two are shown.
 
 #### Default theme colour tokens
 

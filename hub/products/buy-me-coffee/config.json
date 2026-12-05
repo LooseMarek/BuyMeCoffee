@@ -5,7 +5,7 @@
     "displayName": "Buy Me Coffee",
     "domain": "software",
     "state": "established",
-    "version": "1.1.3",
+    "version": "1.2.0",
     "hostingScope": "public",
     "githubLink": null,
     "relatedSlugs": ["word-tracker"],

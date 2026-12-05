@@ -40,13 +40,20 @@ struct BuyMeCoffeeViewModifier: ViewModifier {
     let emptyStateLabels: EmptyStateLabels
     let errorStateLabels: ErrorStateLabels
     let thankYouLabels: ThankYouLabels
+    var detents: Set<PresentationDetent> = [.medium]
+    var title: String?
+    var subtitle: String?
+    var systemImageName: String?
+    var footerActions: [BuyMeCoffeeFooterAction] = []
+    var productProvider: ProductProvider = StoreKitProductProvider.live()
+    var onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)?
 
     func body(content: Content) -> some View {
         content
             .environment(\.buyMeCoffeeIsPresented, $isPresented)
             .sheet(isPresented: $isPresented) {
                 makeDrawerView()
-                    .presentationDetents([.medium])
+                    .presentationDetents(detents.isEmpty ? [.medium] : detents)
                     .environment(\.buyMeCoffeeTheme, theme)
             }
     }
@@ -55,13 +62,18 @@ struct BuyMeCoffeeViewModifier: ViewModifier {
     /// unit-testable without driving sheet presentation.
     func makeDrawerView() -> BuyMeCoffeeView {
         BuyMeCoffeeView(
-            provider: StoreKitProductProvider.live(),
+            provider: productProvider,
             productIDs: productIDs,
             sortOrder: sortOrder,
             headerLabels: headerLabels,
             emptyStateLabels: emptyStateLabels,
             errorStateLabels: errorStateLabels,
-            thankYouLabels: thankYouLabels
+            thankYouLabels: thankYouLabels,
+            title: title,
+            subtitle: subtitle,
+            systemImageName: systemImageName,
+            footerActions: footerActions,
+            onEvent: onEvent
         )
     }
 }
@@ -99,6 +111,14 @@ extension View {
     ///   - productIDs: The exact App Store Connect product IDs to fetch.
     ///     The drawer will fetch all products matching these IDs.
     ///   - theme: Optional theme. Defaults to `BuyMeCoffeeTheme.default`
+    ///   - detents: Sheet detents (iOS). Defaults to `[.medium]`.
+    ///   - title: Overrides the header title. Defaults to `nil` (existing copy).
+    ///   - subtitle: Overrides the header subtitle. Defaults to `nil` (existing copy).
+    ///   - systemImageName: Overrides the header icon with an SF Symbol. Defaults to `nil`.
+    ///   - footerActions: Up to two text actions below the tier rows; each runs its closure and
+    ///     dismisses the drawer. Defaults to none.
+    ///   - productProvider: The product provider. Defaults to `StoreKitProductProvider.live()`.
+    ///   - onEvent: Receives funnel events on the main actor. Defaults to `nil`.
     ///
     /// ## Product ID Configuration
     ///
@@ -128,7 +148,14 @@ extension View {
         headerLabels: DrawerHeaderLabels = .init(),
         emptyStateLabels: EmptyStateLabels = .init(),
         errorStateLabels: ErrorStateLabels = .init(),
-        thankYouLabels: ThankYouLabels = .init()
+        thankYouLabels: ThankYouLabels = .init(),
+        detents: Set<PresentationDetent> = [.medium],
+        title: String? = nil,
+        subtitle: String? = nil,
+        systemImageName: String? = nil,
+        footerActions: [BuyMeCoffeeFooterAction] = [],
+        productProvider: ProductProvider = StoreKitProductProvider.live(),
+        onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)? = nil
     ) -> some View {
         modifier(
             BuyMeCoffeeViewModifier(
@@ -139,7 +166,14 @@ extension View {
                 headerLabels: headerLabels,
                 emptyStateLabels: emptyStateLabels,
                 errorStateLabels: errorStateLabels,
-                thankYouLabels: thankYouLabels
+                thankYouLabels: thankYouLabels,
+                detents: detents,
+                title: title,
+                subtitle: subtitle,
+                systemImageName: systemImageName,
+                footerActions: footerActions,
+                productProvider: productProvider,
+                onEvent: onEvent
             )
         )
     }

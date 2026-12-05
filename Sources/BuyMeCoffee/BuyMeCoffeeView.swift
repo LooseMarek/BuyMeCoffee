@@ -68,6 +68,19 @@ public struct BuyMeCoffeeView: View {
     /// Thank-you screen label customisation. Defaults to `.init()`.
     let thankYouLabels: ThankYouLabels
 
+    // MARK: - Header Override, Footer, Events
+
+    /// Optional header copy/icon overrides applied on top of `headerLabels`. `nil` keeps defaults.
+    let title: String?
+    let subtitle: String?
+    let systemImageName: String?
+
+    /// Low-emphasis text actions shown below the tier rows (at most two). Defaults to none.
+    let footerActions: [BuyMeCoffeeFooterAction]
+
+    /// Optional analytics callback. Defaults to `nil`.
+    let onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)?
+
     // MARK: - Initializers
 
     /// Creates a BuyMeCoffeeView with the specified product provider and product IDs.
@@ -79,6 +92,11 @@ public struct BuyMeCoffeeView: View {
     ///   - emptyStateLabels: Empty state label customisation. Defaults to `.init()` (SPM defaults).
     ///   - errorStateLabels: Error state label customisation. Defaults to `.init()` (SPM defaults).
     ///   - thankYouLabels: Thank-you screen label customisation. Defaults to `.init()` (SPM defaults).
+    ///   - title: Overrides the header title. Defaults to `nil` (use `headerLabels`).
+    ///   - subtitle: Overrides the header subtitle. Defaults to `nil` (use `headerLabels`).
+    ///   - systemImageName: Overrides the header icon with an SF Symbol. Defaults to `nil`.
+    ///   - footerActions: Up to two text actions below the tier rows. Defaults to none.
+    ///   - onEvent: Receives funnel events on the main actor. Defaults to `nil`.
     public init(
         provider: ProductProvider,
         productIDs: [String],
@@ -86,15 +104,25 @@ public struct BuyMeCoffeeView: View {
         headerLabels: DrawerHeaderLabels = .init(),
         emptyStateLabels: EmptyStateLabels = .init(),
         errorStateLabels: ErrorStateLabels = .init(),
-        thankYouLabels: ThankYouLabels = .init()
+        thankYouLabels: ThankYouLabels = .init(),
+        title: String? = nil,
+        subtitle: String? = nil,
+        systemImageName: String? = nil,
+        footerActions: [BuyMeCoffeeFooterAction] = [],
+        onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)? = nil
     ) {
         self.init(
-            viewModel: TipListViewModel(provider: provider, productIDs: productIDs, sortOrder: sortOrder),
+            viewModel: TipListViewModel(provider: provider, productIDs: productIDs, sortOrder: sortOrder, onEvent: onEvent),
             sortOrder: sortOrder,
             headerLabels: headerLabels,
             emptyStateLabels: emptyStateLabels,
             errorStateLabels: errorStateLabels,
-            thankYouLabels: thankYouLabels
+            thankYouLabels: thankYouLabels,
+            title: title,
+            subtitle: subtitle,
+            systemImageName: systemImageName,
+            footerActions: footerActions,
+            onEvent: onEvent
         )
     }
 
@@ -108,9 +136,19 @@ public struct BuyMeCoffeeView: View {
         headerLabels: DrawerHeaderLabels = .init(),
         emptyStateLabels: EmptyStateLabels = .init(),
         errorStateLabels: ErrorStateLabels = .init(),
-        thankYouLabels: ThankYouLabels = .init()
+        thankYouLabels: ThankYouLabels = .init(),
+        title: String? = nil,
+        subtitle: String? = nil,
+        systemImageName: String? = nil,
+        footerActions: [BuyMeCoffeeFooterAction] = [],
+        onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImageName = systemImageName
+        self.footerActions = footerActions
+        self.onEvent = onEvent
         self.sortOrder = sortOrder
         self.headerLabels = headerLabels
         self.emptyStateLabels = emptyStateLabels
@@ -140,7 +178,17 @@ public struct BuyMeCoffeeView: View {
             }
         }
         .task {
+            // The StateObject keeps the first view model; hand it the current closure.
+            if let onEvent { viewModel.onEvent = onEvent }
+            viewModel.reportViewed()
             await viewModel.fetchProducts()
+        }
+        // Keep observing Transaction.updates while visible so approvals are never dropped.
+        .task {
+            await viewModel.observeTransactionUpdates()
+        }
+        .onDisappear {
+            viewModel.reportDismissed()
         }
     }
 
@@ -161,7 +209,10 @@ public struct BuyMeCoffeeView: View {
     private func loadedView(products: [TipProduct]) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                DrawerHeaderView(labels: headerLabels, onDismiss: { dismiss() })
+                DrawerHeaderView(
+                    labels: headerLabels.overriding(title: title, subtitle: subtitle, systemImageName: systemImageName),
+                    onDismiss: { dismiss() }
+                )
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
                     .padding(.bottom, 24)
@@ -182,6 +233,12 @@ public struct BuyMeCoffeeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
+
+                if !footerActions.isEmpty {
+                    FooterActionsView(actions: footerActions, onDismiss: { dismiss() })
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                }
             }
         }
     }

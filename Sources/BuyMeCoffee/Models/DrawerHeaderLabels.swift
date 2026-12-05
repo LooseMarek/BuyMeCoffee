@@ -31,4 +31,13 @@ public struct DrawerHeaderLabels: Sendable {
         self.title = title
         self.subtitle = subtitle
     }
+
+    /// Returns a copy with any non-`nil` override applied on top of these labels.
+    func overriding(title: String?, subtitle: String?, systemImageName: String?) -> DrawerHeaderLabels {
+        var copy = self
+        if let title { copy.title = title }
+        if let subtitle { copy.subtitle = subtitle }
+        if let systemImageName { copy.iconImage = Image(systemName: systemImageName) }
+        return copy
+    }
 }

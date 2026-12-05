@@ -99,6 +99,14 @@ public struct BuyMeCoffeeInlineView: View {
     /// Defaults to `nil`.
     let onThankYouDismiss: (() -> Void)?
 
+    /// Optional header copy/icon overrides applied on top of `headerLabels`. `nil` keeps defaults.
+    let title: String?
+    let subtitle: String?
+    let systemImageName: String?
+
+    /// Optional analytics callback. Defaults to `nil`.
+    let onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)?
+
     // MARK: - Initializers
 
     /// Creates a `BuyMeCoffeeInlineView` with the specified product provider and product IDs.
@@ -122,6 +130,10 @@ public struct BuyMeCoffeeInlineView: View {
     ///   - onThankYouDismiss: Optional closure invoked when the thank-you state is cleared. Since
     ///     the inline view has no sheet to dismiss, this lets the host respond (e.g. reset or
     ///     re-construct the view). Defaults to `nil`.
+    ///   - title: Overrides the header title. Defaults to `nil` (use `headerLabels`).
+    ///   - subtitle: Overrides the header subtitle. Defaults to `nil` (use `headerLabels`).
+    ///   - systemImageName: Overrides the header icon with an SF Symbol. Defaults to `nil`.
+    ///   - onEvent: Receives funnel events (never `.dismissed`) on the main actor. Defaults to `nil`.
     public init(
         provider: ProductProvider,
         productIDs: [String],
@@ -132,10 +144,14 @@ public struct BuyMeCoffeeInlineView: View {
         emptyStateLabels: EmptyStateLabels = .init(),
         errorStateLabels: ErrorStateLabels = .init(),
         thankYouLabels: ThankYouLabels = .init(),
-        onThankYouDismiss: (() -> Void)? = nil
+        onThankYouDismiss: (() -> Void)? = nil,
+        title: String? = nil,
+        subtitle: String? = nil,
+        systemImageName: String? = nil,
+        onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)? = nil
     ) {
         self.init(
-            viewModel: TipListViewModel(provider: provider, productIDs: productIDs, sortOrder: sortOrder),
+            viewModel: TipListViewModel(provider: provider, productIDs: productIDs, sortOrder: sortOrder, onEvent: onEvent),
             sortOrder: sortOrder,
             background: background,
             showHeader: showHeader,
@@ -143,7 +159,49 @@ public struct BuyMeCoffeeInlineView: View {
             emptyStateLabels: emptyStateLabels,
             errorStateLabels: errorStateLabels,
             thankYouLabels: thankYouLabels,
-            onThankYouDismiss: onThankYouDismiss
+            onThankYouDismiss: onThankYouDismiss,
+            title: title,
+            subtitle: subtitle,
+            systemImageName: systemImageName,
+            onEvent: onEvent
+        )
+    }
+
+    /// Creates a `BuyMeCoffeeInlineView` that defaults to the live StoreKit provider.
+    ///
+    /// Equivalent to ``init(provider:productIDs:sortOrder:background:showHeader:headerLabels:emptyStateLabels:errorStateLabels:thankYouLabels:onThankYouDismiss:title:subtitle:systemImageName:onEvent:)``
+    /// with `productProvider` as the provider; hosts and tests can supply their own.
+    public init(
+        productProvider: ProductProvider = StoreKitProductProvider.live(),
+        productIDs: [String],
+        sortOrder: TipSortOrder = .ascending,
+        background: BuyMeCoffeeInlineBackground = .transparent,
+        showHeader: Bool = true,
+        headerLabels: DrawerHeaderLabels = .init(),
+        emptyStateLabels: EmptyStateLabels = .init(),
+        errorStateLabels: ErrorStateLabels = .init(),
+        thankYouLabels: ThankYouLabels = .init(),
+        onThankYouDismiss: (() -> Void)? = nil,
+        title: String? = nil,
+        subtitle: String? = nil,
+        systemImageName: String? = nil,
+        onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)? = nil
+    ) {
+        self.init(
+            provider: productProvider,
+            productIDs: productIDs,
+            sortOrder: sortOrder,
+            background: background,
+            showHeader: showHeader,
+            headerLabels: headerLabels,
+            emptyStateLabels: emptyStateLabels,
+            errorStateLabels: errorStateLabels,
+            thankYouLabels: thankYouLabels,
+            onThankYouDismiss: onThankYouDismiss,
+            title: title,
+            subtitle: subtitle,
+            systemImageName: systemImageName,
+            onEvent: onEvent
         )
     }
 
@@ -160,9 +218,17 @@ public struct BuyMeCoffeeInlineView: View {
         emptyStateLabels: EmptyStateLabels = .init(),
         errorStateLabels: ErrorStateLabels = .init(),
         thankYouLabels: ThankYouLabels = .init(),
-        onThankYouDismiss: (() -> Void)? = nil
+        onThankYouDismiss: (() -> Void)? = nil,
+        title: String? = nil,
+        subtitle: String? = nil,
+        systemImageName: String? = nil,
+        onEvent: (@MainActor (BuyMeCoffeeEvent) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImageName = systemImageName
+        self.onEvent = onEvent
         self.sortOrder = sortOrder
         self.background = background
         self.showHeader = showHeader
@@ -195,7 +261,12 @@ public struct BuyMeCoffeeInlineView: View {
         }
         .background(background.resolvedColor(theme: theme))
         .task {
+            if let onEvent { viewModel.onEvent = onEvent }
+            viewModel.reportViewed()
             await viewModel.fetchProducts()
+        }
+        .task {
+            await viewModel.observeTransactionUpdates()
         }
     }
 
@@ -247,7 +318,10 @@ public struct BuyMeCoffeeInlineView: View {
         ScrollView {
             VStack(spacing: 0) {
                 if showHeader {
-                    DrawerHeaderView(labels: headerLabels, onDismiss: {})
+                    DrawerHeaderView(
+                        labels: headerLabels.overriding(title: title, subtitle: subtitle, systemImageName: systemImageName),
+                        onDismiss: {}
+                    )
                         .padding(headerPadding)
                 }
 
